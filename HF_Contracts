@@ -1,0 +1,61 @@
+let
+    PageSize = 100,
+    url = "https://api.helloflex.com/api/contracts?skip=",
+    relativepath = "&includeAllVersions=true&startDateUtcFrom=2018-01-01T00%3A00%3A00",
+    //relativepath = "candidateGuids=87c350f5-1dde-4c9f-b034-c31eff4fb6b8", //&startDateUtcTo=2025-01-01T00%3A00%3A00
+    
+    // Token vernieuwen
+    token = 
+        let
+            tokenEndpoint = "https://api.helloflex.com/oauth2/token",
+            clientId = "xxx", //anonymized
+            clientSecret = "yyy", //anonymized
+            body = "grant_type=client_credentials" & "&client_id=" & clientId & "&client_secret=" & clientSecret,
+            response = Json.Document(
+                Web.Contents(
+                    tokenEndpoint,
+                    [
+                        Headers = [#"Content-Type"="application/x-www-form-urlencoded"],
+                        Content = Text.ToBinary(body)
+                    ]
+                )
+            ),
+            accessToken = response[access_token]
+            in 
+                accessToken,
+       
+    // Functie om één pagina op te halen
+    GetPage = (Skip as number) =>
+        let
+            Source = Json.Document(
+                Web.Contents(
+                    url & Number.ToText(Skip) & "&take=" & Number.ToText(PageSize) & relativepath,
+                    [
+                        Headers = [
+                            Authorization = "Bearer " & token,
+                            Accept = "application/json"
+                        ]
+                    ]
+                )
+            ),
+            Data = Source 
+        in
+            Data,
+
+    // List.Generate om alle pagina's op te halen
+    AllPages = List.Generate(
+        ()=> [Skip = 0, Page = GetPage(0)],
+        each List.Count([Page]) = PageSize,
+        each [Skip = [Skip] + PageSize, Page = GetPage([Skip] + PageSize)],
+        each [Page]
+    ),
+    // Voeg de laatste (incomplete) pagina toe
+    LastPage = GetPage(List.Count(AllPages) * PageSize),
+    AllData = List.Combine(AllPages & {LastPage}),
+    Result = Table.FromList(AllData, Splitter.SplitByNothing(), null, null, ExtraValues.Error),
+    #"Expanded Column1" = Table.ExpandRecordColumn(Result, "Column1", {"guid", "number", "entityStateId", "entityStateName", "jobTitle", "caoId", "caoFunctionId", "caoFunctionGroupId", "periodic", "createdDateUtc", "agencyGuid", "agencyName", "agencyContactPersonGuid", "agencyContactPersonName", "juridicalAgencyGuid", "juridicalAgencyName", "employerGuid", "employerName", "parentEmployerGuid", "parentEmployerName", "employerContactPersonGuid", "employerContactPersonName", "candidateGuid", "candidateFormattedName", "costCenterGuid", "costCenterName", "contractTypeId", "contractTypeName", "purchaseOrderNumber", "specialismName", "targetHours", "preferredHours", "startDate", "endDate", "lastUpdateDateUtc", "targetTotalHours", "pensionFundId", "pensionFundName", "assignmentTypeId", "assignmentTypeName", "externalId", "externalDescription"}, {"guid", "number", "entityStateId", "entityStateName", "jobTitle", "caoId", "caoFunctionId", "caoFunctionGroupId", "periodic", "createdDateUtc", "agencyGuid", "agencyName", "agencyContactPersonGuid", "agencyContactPersonName", "juridicalAgencyGuid", "juridicalAgencyName", "employerGuid", "employerName", "parentEmployerGuid", "parentEmployerName", "employerContactPersonGuid", "employerContactPersonName", "candidateGuid", "candidateFormattedName", "costCenterGuid", "costCenterName", "contractTypeId", "contractTypeName", "purchaseOrderNumber", "specialismName", "targetHours", "preferredHours", "startDate", "endDate", "lastUpdateDateUtc", "targetTotalHours", "pensionFundId", "pensionFundName", "assignmentTypeId", "assignmentTypeName", "externalId", "externalDescription"}),
+    #"Filter Status & Plaatsingcontract" = Table.SelectRows(#"Expanded Column1", each ([contractTypeName] = "Plaatsingcontract Uurverloning") and ([entityStateId] = 167 or [entityStateId] = 118 or [entityStateId] = 119)),
+    #"Changed Type" = Table.TransformColumnTypes(#"Filter Status & Plaatsingcontract",{{"guid", type text}}),
+    #"Sorted Rows" = Table.Sort(#"Changed Type",{{"number", Order.Descending}})
+in
+    #"Sorted Rows"
